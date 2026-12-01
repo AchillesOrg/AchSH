@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cctype>
 
-namespace kilnsh {
+namespace achsh {
 namespace {
 
 bool is_valid_ident(const std::string& s) {
@@ -359,6 +359,22 @@ private:
         cmd.line = peek().line;
 
         while (error_.empty()) {
+            // Allow unquoted comparison operators (>, >=, <, <=) in `where <field> <op> <value>`
+            if (cmd.args.size() == 2 && cmd.args[0].equals_keyword("where") &&
+                (peek().type == TokenType::RedirOut || peek().type == TokenType::RedirIn)) {
+                TokenType op_type = advance().type;
+                std::string op_str = (op_type == TokenType::RedirOut) ? ">" : "<";
+                if (peek().type == TokenType::Word && peek().word.is_plain() &&
+                    peek().word.raw_text() == "=") {
+                    advance();
+                    op_str += "=";
+                }
+                Word op_word;
+                op_word.parts.push_back(WordPart{op_str, false, false});
+                cmd.args.push_back(std::move(op_word));
+                continue;
+            }
+
             if (is_redir_token(peek().type)) {
                 Token rtok = advance();
                 if (peek().type != TokenType::Word) {
@@ -406,4 +422,4 @@ ParseResult parse_script(const std::string& source) {
     return parse(lex.tokens);
 }
 
-} // namespace kilnsh
+} // namespace achsh

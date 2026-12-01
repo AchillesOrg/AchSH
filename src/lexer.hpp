@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-namespace kilnsh {
+namespace achsh {
 
 struct LexResult {
     std::vector<Token> tokens;
@@ -15,4 +15,4 @@ struct LexResult {
 
 LexResult tokenize(const std::string& input);
 
-} // namespace kilnsh
+} // namespace achsh

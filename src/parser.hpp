@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace kilnsh {
+namespace achsh {
 
 struct ParseResult {
     NodePtr root;
@@ -17,4 +17,4 @@ struct ParseResult {
 ParseResult parse(const std::vector<Token>& tokens);
 ParseResult parse_script(const std::string& source);
 
-} // namespace kilnsh
+} // namespace achsh

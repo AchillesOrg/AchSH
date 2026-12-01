@@ -1,11 +1,11 @@
 CXX ?= c++
 CXXFLAGS ?= -std=c++20 -O2 -Wall -Wextra -Wpedantic
-TARGET := build/kilnsh
-TEST_TARGET := build/test_kilnsh
+TARGET := build/achsh
+TEST_TARGET := build/test_achsh
 
-LIB_SRCS := src/lexer.cpp src/parser.cpp src/builtins.cpp src/executor.cpp src/explain.cpp
+LIB_SRCS := src/lexer.cpp src/parser.cpp src/structured.cpp src/builtins.cpp src/executor.cpp src/explain.cpp
 MAIN_SRC := src/main.cpp
-TEST_SRC := tests/test_kilnsh.cpp
+TEST_SRC := tests/test_achsh.cpp
 
 .PHONY: all test install clean
 
@@ -24,9 +24,9 @@ test: $(TEST_TARGET) $(TARGET)
 
 install: $(TARGET)
 	@mkdir -p $(HOME)/.local/bin
-	cp $(TARGET) $(HOME)/.local/bin/kilnsh
-	chmod +x $(HOME)/.local/bin/kilnsh
-	@echo "Installed kilnsh to $(HOME)/.local/bin/kilnsh"
+	cp $(TARGET) $(HOME)/.local/bin/achsh
+	chmod +x $(HOME)/.local/bin/achsh
+	@echo "Installed achsh to $(HOME)/.local/bin/achsh"
 
 clean:
 	rm -rf build

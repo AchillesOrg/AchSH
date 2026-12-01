@@ -1,4 +1,5 @@
 #include "builtins.hpp"
+#include "structured.hpp"
 
 #include <sys/stat.h>
 #include <unistd.h>
@@ -14,7 +15,7 @@
 
 extern char** environ;
 
-namespace kilnsh {
+namespace achsh {
 namespace {
 
 bool is_executable_file(const std::string& path) {
@@ -40,14 +41,14 @@ int builtin_cd(Shell& sh, const std::vector<std::string>& args) {
     if (args.size() < 2) {
         const char* home = std::getenv("HOME");
         if (!home) {
-            std::cerr << "kilnsh: cd: HOME not set\n";
+            std::cerr << "achsh: cd: HOME not set\n";
             return 1;
         }
         target = home;
     } else if (args[1] == "-") {
         const char* oldpwd = std::getenv("OLDPWD");
         if (!oldpwd) {
-            std::cerr << "kilnsh: cd: OLDPWD not set\n";
+            std::cerr << "achsh: cd: OLDPWD not set\n";
             return 1;
         }
         target = oldpwd;
@@ -60,7 +61,7 @@ int builtin_cd(Shell& sh, const std::vector<std::string>& args) {
     std::string prev_pwd = getcwd(prev_buf, sizeof(prev_buf)) ? std::string(prev_buf) : "";
 
     if (chdir(target.c_str()) != 0) {
-        std::cerr << "kilnsh: cd: " << target << ": " << std::strerror(errno) << "\n";
+        std::cerr << "achsh: cd: " << target << ": " << std::strerror(errno) << "\n";
         return 1;
     }
 
@@ -81,7 +82,7 @@ int builtin_cd(Shell& sh, const std::vector<std::string>& args) {
 int builtin_pwd() {
     char buf[PATH_MAX];
     if (!getcwd(buf, sizeof(buf))) {
-        std::cerr << "kilnsh: pwd: " << std::strerror(errno) << "\n";
+        std::cerr << "achsh: pwd: " << std::strerror(errno) << "\n";
         return 1;
     }
     std::cout << buf << "\n";
@@ -161,7 +162,7 @@ int builtin_export(Shell& sh, const std::vector<std::string>& args) {
             std::string name = arg.substr(0, eq);
             std::string val = arg.substr(eq + 1);
             if (name.empty()) {
-                std::cerr << "kilnsh: export: invalid identifier '" << arg << "'\n";
+                std::cerr << "achsh: export: invalid identifier '" << arg << "'\n";
                 return 1;
             }
             sh.export_var(name, val);
@@ -213,7 +214,7 @@ int builtin_alias(Shell& sh, const std::vector<std::string>& args) {
             if (it != sh.aliases.end()) {
                 std::cout << "alias " << it->first << "='" << it->second << "'\n";
             } else {
-                std::cerr << "kilnsh: alias: " << arg << ": not found\n";
+                std::cerr << "achsh: alias: " << arg << ": not found\n";
                 status = 1;
             }
         }
@@ -223,7 +224,7 @@ int builtin_alias(Shell& sh, const std::vector<std::string>& args) {
 
 int builtin_unalias(Shell& sh, const std::vector<std::string>& args) {
     if (args.size() < 2) {
-        std::cerr << "kilnsh: unalias: usage: unalias [-a] name...\n";
+        std::cerr << "achsh: unalias: usage: unalias [-a] name...\n";
         return 1;
     }
     if (args[1] == "-a") {
@@ -233,7 +234,7 @@ int builtin_unalias(Shell& sh, const std::vector<std::string>& args) {
     int status = 0;
     for (std::size_t i = 1; i < args.size(); ++i) {
         if (sh.aliases.erase(args[i]) == 0) {
-            std::cerr << "kilnsh: unalias: " << args[i] << ": not found\n";
+            std::cerr << "achsh: unalias: " << args[i] << ": not found\n";
             status = 1;
         }
     }
@@ -257,6 +258,8 @@ int builtin_type(const Shell& sh, const std::vector<std::string>& args) {
             std::cout << name << " is aliased to `" << ait->second << "`\n";
         } else if (sh.functions.count(name) > 0) {
             std::cout << name << " is a shell function\n";
+        } else if (is_structured_builtin_name(name)) {
+            std::cout << name << " is a structured shell builtin\n";
         } else if (is_builtin(name)) {
             std::cout << name << " is a shell builtin\n";
         } else {
@@ -264,7 +267,7 @@ int builtin_type(const Shell& sh, const std::vector<std::string>& args) {
             if (!path.empty()) {
                 std::cout << name << " is " << path << "\n";
             } else {
-                std::cerr << "kilnsh: type: " << name << ": not found\n";
+                std::cerr << "achsh: type: " << name << ": not found\n";
                 status = 1;
             }
         }
@@ -288,18 +291,28 @@ int builtin_which(const std::vector<std::string>& args) {
 
 int builtin_help() {
     std::cout
-        << "KilnSH " << KILNSH_VERSION << " — zero-dependency C++20 POSIX/interactive command shell\n"
+        << "AchSH " << ACHSH_VERSION << " (Achilles Shell) — zero-dependency C++20 structured-data & POSIX shell\n"
         << "\n"
         << "Usage:\n"
-        << "  kilnsh                          Start interactive shell\n"
-        << "  kilnsh -c \"<command>\"           Execute a command string\n"
-        << "  kilnsh <script.ksh> [args...]   Execute a script with $1..$9\n"
-        << "  kilnsh --explain <script.ksh>   Explain a script without executing it\n"
-        << "  kilnsh --explain -c \"<cmd>\"     Explain a command without executing it\n"
+        << "  achsh                           Start interactive shell\n"
+        << "  achsh -c \"<command>\"            Execute a command string\n"
+        << "  achsh <script.ash> [args...]    Execute a script with $1..$9\n"
+        << "  achsh --explain <script.ash>    Explain a script without executing it\n"
+        << "  achsh --explain -c \"<cmd>\"      Explain a command without executing it\n"
         << "\n"
-        << "Builtins:\n"
+        << "POSIX Builtins:\n"
         << "  cd, pwd, echo, export, unset, env, alias, unalias, history,\n"
         << "  type, which, test, [, read, return, help, version, true, false, exit\n"
+        << "\n"
+        << "Structured Data Builtins (tables/records/JSON in pipelines):\n"
+        << "  ls-data [path] [--json]         Structured directory listing (also: files, ls --structured)\n"
+        << "  env-data [--json]               Structured environment table (key, value)\n"
+        << "  from-csv / to-csv               Convert between CSV text and structured tables\n"
+        << "  from-json / to-json [--compact] Convert between JSON and structured tables/records\n"
+        << "  where <field> <op> <value>      Filter rows (==, !=, >, >=, <, <=, contains)\n"
+        << "  select <col1> [col2 ...]        Project specific columns\n"
+        << "  sort-by <field> [--desc]        Sort rows numerically or lexicographically\n"
+        << "  first [n] / last [n] / count    Slice or count structured rows\n"
         << "\n"
         << "Syntax:\n"
         << "  Quotes ('...', \"...\", \\), variables ($VAR, ${VAR}, $?, $1..$9),\n"
@@ -310,7 +323,7 @@ int builtin_help() {
 }
 
 int builtin_version() {
-    std::cout << "KilnSH " << KILNSH_VERSION << " (C++20)\n";
+    std::cout << "AchSH " << ACHSH_VERSION << " (Achilles Shell, C++20)\n";
     return 0;
 }
 
@@ -319,7 +332,7 @@ int builtin_exit(Shell& sh, const std::vector<std::string>& args) {
     if (args.size() >= 2) {
         long long parsed = 0;
         if (!parse_int(args[1], parsed)) {
-            std::cerr << "kilnsh: exit: " << args[1] << ": numeric argument required\n";
+            std::cerr << "achsh: exit: " << args[1] << ": numeric argument required\n";
             sh.should_exit = true;
             sh.exit_code = 2;
             return 2;
@@ -333,14 +346,14 @@ int builtin_exit(Shell& sh, const std::vector<std::string>& args) {
 
 int builtin_return(Shell& sh, const std::vector<std::string>& args) {
     if (sh.function_depth <= 0) {
-        std::cerr << "kilnsh: return: can only return from a function\n";
+        std::cerr << "achsh: return: can only return from a function\n";
         return 1;
     }
     int code = sh.last_status;
     if (args.size() >= 2) {
         long long parsed = 0;
         if (!parse_int(args[1], parsed)) {
-            std::cerr << "kilnsh: return: " << args[1] << ": numeric argument required\n";
+            std::cerr << "achsh: return: " << args[1] << ": numeric argument required\n";
             return 2;
         }
         code = static_cast<int>(parsed & 0xFF);
@@ -407,7 +420,7 @@ int eval_test_expr(const std::vector<std::string>& expr) {
         if (op == "-r") return (access(val.c_str(), R_OK) == 0) ? 0 : 1;
         if (op == "-w") return (access(val.c_str(), W_OK) == 0) ? 0 : 1;
         if (op == "-x") return (access(val.c_str(), X_OK) == 0) ? 0 : 1;
-        std::cerr << "kilnsh: test: unknown unary operator '" << op << "'\n";
+        std::cerr << "achsh: test: unknown unary operator '" << op << "'\n";
         return 2;
     }
 
@@ -423,7 +436,7 @@ int eval_test_expr(const std::vector<std::string>& expr) {
         long long b = 0;
         if (op == "-eq" || op == "-ne" || op == "-lt" || op == "-le" || op == "-gt" || op == "-ge") {
             if (!parse_int(lhs, a) || !parse_int(rhs, b)) {
-                std::cerr << "kilnsh: test: integer expression expected\n";
+                std::cerr << "achsh: test: integer expression expected\n";
                 return 2;
             }
             if (op == "-eq") return (a == b) ? 0 : 1;
@@ -433,11 +446,11 @@ int eval_test_expr(const std::vector<std::string>& expr) {
             if (op == "-gt") return (a > b) ? 0 : 1;
             if (op == "-ge") return (a >= b) ? 0 : 1;
         }
-        std::cerr << "kilnsh: test: unknown binary operator '" << op << "'\n";
+        std::cerr << "achsh: test: unknown binary operator '" << op << "'\n";
         return 2;
     }
 
-    std::cerr << "kilnsh: test: too many arguments\n";
+    std::cerr << "achsh: test: too many arguments\n";
     return 2;
 }
 
@@ -446,7 +459,7 @@ int builtin_test(const std::vector<std::string>& args) {
     std::size_t end = args.size();
     if (bracket) {
         if (args.size() < 2 || args.back() != "]") {
-            std::cerr << "kilnsh: [: missing ']'\n";
+            std::cerr << "achsh: [: missing ']'\n";
             return 2;
         }
         end = args.size() - 1;
@@ -519,4 +532,4 @@ int run_builtin(Shell& sh, const std::vector<std::string>& args) {
     return 127;
 }
 
-} // namespace kilnsh
+} // namespace achsh

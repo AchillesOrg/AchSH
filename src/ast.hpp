@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-namespace kilnsh {
+namespace achsh {
 
 enum class RedirKind {
     In,        // <
@@ -96,4 +96,4 @@ struct FunctionDefNode : AstNode {
         : AstNode(NodeKind::FunctionDef, ln), name(std::move(n)), body(std::move(b)) {}
 };
 
-} // namespace kilnsh
+} // namespace achsh

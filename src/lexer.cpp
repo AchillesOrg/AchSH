@@ -2,7 +2,7 @@
 
 #include <cctype>
 
-namespace kilnsh {
+namespace achsh {
 namespace {
 
 bool is_operator_char(char c) {
@@ -374,4 +374,4 @@ LexResult tokenize(const std::string& input) {
     return result;
 }
 
-} // namespace kilnsh
+} // namespace achsh

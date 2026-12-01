@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-namespace kilnsh {
+namespace achsh {
 
 enum class TokenType {
     Word,
@@ -80,4 +80,4 @@ struct Token {
     }
 };
 
-} // namespace kilnsh
+} // namespace achsh

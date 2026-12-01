@@ -39,11 +39,11 @@ std::string prompt_dir() {
 
 // Simple heuristic to check if a multi-line interactive buffer has unclosed if/for/{ blocks.
 bool needs_more_input(const std::string& buf) {
-    auto lex = kilnsh::tokenize(buf);
+    auto lex = achsh::tokenize(buf);
     if (!lex.ok()) return false;
     int depth = 0;
     for (const auto& tok : lex.tokens) {
-        if (tok.type != kilnsh::TokenType::Word || !tok.word.is_plain()) continue;
+        if (tok.type != achsh::TokenType::Word || !tok.word.is_plain()) continue;
         const std::string w = tok.word.raw_text();
         if (w == "if" || w == "for" || w == "{") ++depth;
         else if (w == "fi" || w == "done" || w == "}") --depth;
@@ -53,9 +53,9 @@ bool needs_more_input(const std::string& buf) {
 
 int run_explain_text(const std::string& source) {
     std::string err;
-    std::string out = kilnsh::explain_source(source, &err);
+    std::string out = achsh::explain_source(source, &err);
     if (!err.empty()) {
-        std::cerr << "kilnsh: syntax error: " << err << "\n";
+        std::cerr << "achsh: syntax error: " << err << "\n";
         return 2;
     }
     std::cout << out;
@@ -65,7 +65,7 @@ int run_explain_text(const std::string& source) {
 int run_explain_file(const std::string& path) {
     std::ifstream ifs(path);
     if (!ifs) {
-        std::cerr << "kilnsh: cannot open script '" << path << "': " << std::strerror(errno) << "\n";
+        std::cerr << "achsh: cannot open script '" << path << "': " << std::strerror(errno) << "\n";
         return 127;
     }
     std::ostringstream oss;
@@ -73,7 +73,7 @@ int run_explain_file(const std::string& path) {
     return run_explain_text(oss.str());
 }
 
-int run_repl(kilnsh::Shell& sh) {
+int run_repl(achsh::Shell& sh) {
     bool is_tty = (isatty(STDIN_FILENO) != 0);
     sh.interactive = is_tty;
 
@@ -92,9 +92,9 @@ int run_repl(kilnsh::Shell& sh) {
             if (buffer.empty()) {
                 std::string dir = prompt_dir();
                 if (!dir.empty()) {
-                    std::cout << "kilnsh:" << dir << "> " << std::flush;
+                    std::cout << "achsh:" << dir << "> " << std::flush;
                 } else {
-                    std::cout << "kilnsh> " << std::flush;
+                    std::cout << "achsh> " << std::flush;
                 }
             } else {
                 std::cout << "> " << std::flush;
@@ -150,7 +150,7 @@ int run_repl(kilnsh::Shell& sh) {
 } // namespace
 
 int main(int argc, char* argv[]) {
-    kilnsh::Shell sh;
+    achsh::Shell sh;
 
     if (argc == 1) {
         return run_repl(sh);
@@ -162,10 +162,10 @@ int main(int argc, char* argv[]) {
     while (idx < argc) {
         std::string arg = argv[idx];
         if (arg == "--help" || arg == "-h") {
-            return kilnsh::run_builtin(sh, {"help"});
+            return achsh::run_builtin(sh, {"help"});
         }
         if (arg == "--version" || arg == "-v") {
-            return kilnsh::run_builtin(sh, {"version"});
+            return achsh::run_builtin(sh, {"version"});
         }
         if (arg == "--explain") {
             explain_mode = true;
@@ -174,7 +174,7 @@ int main(int argc, char* argv[]) {
         }
         if (arg == "-c") {
             if (idx + 1 >= argc) {
-                std::cerr << "kilnsh: -c requires a command string\n";
+                std::cerr << "achsh: -c requires a command string\n";
                 return 2;
             }
             std::string cmd = argv[idx + 1];

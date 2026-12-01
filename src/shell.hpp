@@ -6,9 +6,9 @@
 #include <unordered_map>
 #include <vector>
 
-namespace kilnsh {
+namespace achsh {
 
-constexpr const char* KILNSH_VERSION = "0.1.0";
+constexpr const char* ACHSH_VERSION = "0.1.0";
 
 struct Shell {
     int last_status = 0;
@@ -19,7 +19,7 @@ struct Shell {
     int function_depth = 0;
     bool interactive = false;
 
-    std::string script_name = "kilnsh";
+    std::string script_name = "achsh";
     std::vector<std::string> positional_args;
     std::unordered_map<std::string, std::string> local_vars;
     std::unordered_map<std::string, std::string> aliases;
@@ -44,4 +44,4 @@ struct Shell {
     void reap_background_jobs();
 };
 
-} // namespace kilnsh
+} // namespace achsh

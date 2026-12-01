@@ -1,8 +1,8 @@
-#!/usr/bin/env kilnsh
-# calculator.ksh — Arithmetic calculator supporting +, -, *, /
+#!/usr/bin/env achsh
+# calculator.ash — Arithmetic calculator supporting +, -, *, /
 # Usage:
-#   kilnsh examples/calculator.ksh <num1> <op> <num2>
-#   kilnsh examples/calculator.ksh        (runs built-in demo)
+#   achsh examples/calculator.ash <num1> <op> <num2>
+#   achsh examples/calculator.ash        (runs built-in demo)
 
 calc() {
     A=$1
@@ -30,7 +30,7 @@ calc() {
 if [ "$#" -eq 3 ]; then
     calc "$1" "$2" "$3"
 else
-    echo "KilnSH Calculator Demo (or pass: kilnsh examples/calculator.ksh 12 + 30)"
+    echo "AchSH Calculator Demo (or pass: achsh examples/calculator.ash 12 + 30)"
     calc 12 + 30
     calc 50 - 8
     calc 6 "*" 7

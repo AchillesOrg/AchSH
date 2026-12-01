@@ -2,8 +2,10 @@
 #include "builtins.hpp"
 #include "lexer.hpp"
 #include "parser.hpp"
+#include "structured.hpp"
 
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -17,7 +19,7 @@
 #include <sstream>
 #include <unordered_set>
 
-namespace kilnsh {
+namespace achsh {
 namespace {
 
 bool is_ident_start(char c) {
@@ -121,7 +123,7 @@ private:
                 ++i_;
                 long long rhs = parse_unary();
                 if (rhs == 0) {
-                    std::cerr << "kilnsh: arithmetic: division by zero\n";
+                    std::cerr << "achsh: arithmetic: division by zero\n";
                     return 0;
                 }
                 lhs /= rhs;
@@ -129,7 +131,7 @@ private:
                 ++i_;
                 long long rhs = parse_unary();
                 if (rhs == 0) {
-                    std::cerr << "kilnsh: arithmetic: modulo by zero\n";
+                    std::cerr << "achsh: arithmetic: modulo by zero\n";
                     return 0;
                 }
                 lhs %= rhs;
@@ -258,7 +260,7 @@ bool apply_redirections(Shell& sh, const std::vector<Redirection>& redirs, Saved
                 break;
         }
         if (fd < 0) {
-            std::cerr << "kilnsh: " << target << ": " << std::strerror(errno) << "\n";
+            std::cerr << "achsh: " << target << ": " << std::strerror(errno) << "\n";
             return false;
         }
         if (saved) {
@@ -268,7 +270,7 @@ bool apply_redirections(Shell& sh, const std::vector<Redirection>& redirs, Saved
                 dest_fd == STDERR_FILENO);
         }
         if (dup2(fd, dest_fd) < 0) {
-            std::cerr << "kilnsh: dup2: " << std::strerror(errno) << "\n";
+            std::cerr << "achsh: dup2: " << std::strerror(errno) << "\n";
             close(fd);
             return false;
         }
@@ -338,11 +340,329 @@ int exec_external_direct(const std::vector<std::string>& args) {
     execvp(argv[0], argv.data());
     int err = errno;
     if (err == ENOENT) {
-        std::cerr << "kilnsh: " << args[0] << ": command not found\n";
+        std::cerr << "achsh: " << args[0] << ": command not found\n";
         _exit(127);
     }
-    std::cerr << "kilnsh: " << args[0] << ": " << std::strerror(err) << "\n";
+    std::cerr << "achsh: " << args[0] << ": " << std::strerror(err) << "\n";
     _exit(126);
+}
+
+std::string read_fd_all(int fd) {
+    std::string out;
+    char buf[4096];
+    ssize_t n = 0;
+    while ((n = read(fd, buf, sizeof(buf))) > 0) {
+        out.append(buf, static_cast<std::size_t>(n));
+    }
+    return out;
+}
+
+bool structured_needs_stdin(const std::vector<std::string>& argv) {
+    if (argv.empty()) return false;
+    const std::string& cmd = argv[0];
+    if (cmd == "from-csv" || cmd == "from-json") {
+        for (std::size_t i = 1; i < argv.size(); ++i) {
+            if (!argv[i].empty() && argv[i][0] != '-') return false; // file arg given
+        }
+        return true;
+    }
+    return cmd == "where" || cmd == "select" || cmd == "sort-by" ||
+           cmd == "first" || cmd == "last" || cmd == "count" ||
+           cmd == "to-json" || cmd == "to-csv";
+}
+
+int run_structured_standalone(const std::vector<std::string>& argv) {
+    PipeValue in_val;
+    const PipeValue* in_ptr = nullptr;
+    if (structured_needs_stdin(argv)) {
+        in_val = PipeValue::make_text(read_fd_all(STDIN_FILENO));
+        in_ptr = &in_val;
+    }
+    PipeValue out_val;
+    std::string err;
+    int st = run_structured_command(argv, in_ptr, out_val, err);
+    if (!err.empty()) {
+        std::cerr << "achsh: " << err << "\n";
+    }
+    if (st == 0) {
+        std::cout << (out_val.is_structured ? render_structured(out_val.data) : out_val.text);
+        std::cout.flush();
+    }
+    return st;
+}
+
+bool pipeline_has_structured(const Shell& sh, const Pipeline& pipe_ast) {
+    for (const auto& raw_cmd : pipe_ast.commands) {
+        SimpleCommand cmd = expand_aliases(sh, raw_cmd);
+        std::size_t idx = 0;
+        while (idx < cmd.args.size()) {
+            std::string k;
+            std::string v;
+            if (split_assignment(cmd.args[idx].raw_text(), k, v)) {
+                ++idx;
+            } else {
+                break;
+            }
+        }
+        if (idx >= cmd.args.size()) continue;
+        std::vector<std::string> raw_argv;
+        raw_argv.reserve(cmd.args.size() - idx);
+        for (std::size_t j = idx; j < cmd.args.size(); ++j) {
+            raw_argv.push_back(cmd.args[j].raw_text());
+        }
+        if (is_structured_command(raw_argv)) return true;
+    }
+    return false;
+}
+
+int run_text_stage(Shell& sh,
+                   const SimpleCommand& cmd,
+                   const std::vector<std::pair<std::string, std::string>>& assigns,
+                   const std::vector<std::string>& argv,
+                   const std::string* input_text,
+                   bool capture_output,
+                   std::string& captured_out) {
+    int in_pipe[2] = {-1, -1};
+    int out_pipe[2] = {-1, -1};
+
+    if (input_text && pipe(in_pipe) < 0) {
+        std::cerr << "achsh: pipe: " << std::strerror(errno) << "\n";
+        return 1;
+    }
+    if (capture_output && pipe(out_pipe) < 0) {
+        std::cerr << "achsh: pipe: " << std::strerror(errno) << "\n";
+        if (in_pipe[0] != -1) { close(in_pipe[0]); close(in_pipe[1]); }
+        return 1;
+    }
+
+    std::cout.flush();
+    std::cerr.flush();
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        std::cerr << "achsh: fork: " << std::strerror(errno) << "\n";
+        if (in_pipe[0] != -1) { close(in_pipe[0]); close(in_pipe[1]); }
+        if (out_pipe[0] != -1) { close(out_pipe[0]); close(out_pipe[1]); }
+        return 1;
+    }
+
+    if (pid == 0) {
+        signal(SIGINT, SIG_DFL);
+        if (in_pipe[0] != -1) {
+            dup2(in_pipe[0], STDIN_FILENO);
+            close(in_pipe[0]);
+            close(in_pipe[1]);
+        }
+        if (out_pipe[1] != -1) {
+            dup2(out_pipe[1], STDOUT_FILENO);
+            close(out_pipe[0]);
+            close(out_pipe[1]);
+        }
+        for (const auto& kv : assigns) {
+            setenv(kv.first.c_str(), kv.second.c_str(), 1);
+        }
+        if (!apply_redirections(sh, cmd.redirs, nullptr)) {
+            _exit(1);
+        }
+        if (argv.empty()) {
+            _exit(0);
+        }
+        const std::string& prog = argv[0];
+        auto fit = sh.functions.find(prog);
+        if (fit != sh.functions.end()) {
+            _exit(run_function(sh, fit->second, argv));
+        }
+        if (is_structured_command(argv)) {
+            _exit(run_structured_standalone(argv));
+        }
+        if (is_builtin(prog)) {
+            _exit(run_builtin(sh, argv));
+        }
+        exec_external_direct(argv);
+    }
+
+    if (in_pipe[0] != -1) close(in_pipe[0]);
+    if (out_pipe[1] != -1) close(out_pipe[1]);
+
+    int write_fd = in_pipe[1];
+    int read_fd = out_pipe[0];
+    std::size_t written = 0;
+
+    if (write_fd != -1) {
+        if (!input_text || input_text->empty()) {
+            close(write_fd);
+            write_fd = -1;
+        } else {
+            int flags = fcntl(write_fd, F_GETFL, 0);
+            if (flags != -1) fcntl(write_fd, F_SETFL, flags | O_NONBLOCK);
+        }
+    }
+
+    struct sigaction ign {};
+    struct sigaction old_pipe {};
+    ign.sa_handler = SIG_IGN;
+    sigemptyset(&ign.sa_mask);
+    sigaction(SIGPIPE, &ign, &old_pipe);
+
+    captured_out.clear();
+    char buf[4096];
+
+    while (write_fd != -1 || read_fd != -1) {
+        struct pollfd pfds[2];
+        nfds_t nfds = 0;
+        int write_idx = -1;
+        int read_idx = -1;
+
+        if (write_fd != -1) {
+            write_idx = static_cast<int>(nfds);
+            pfds[nfds].fd = write_fd;
+            pfds[nfds].events = POLLOUT;
+            pfds[nfds].revents = 0;
+            ++nfds;
+        }
+        if (read_fd != -1) {
+            read_idx = static_cast<int>(nfds);
+            pfds[nfds].fd = read_fd;
+            pfds[nfds].events = POLLIN;
+            pfds[nfds].revents = 0;
+            ++nfds;
+        }
+
+        int rc = poll(pfds, nfds, -1);
+        if (rc < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+
+        if (write_idx != -1 && pfds[write_idx].revents != 0) {
+            ssize_t n = write(write_fd, input_text->data() + written,
+                              input_text->size() - written);
+            if (n > 0) {
+                written += static_cast<std::size_t>(n);
+                if (written >= input_text->size()) {
+                    close(write_fd);
+                    write_fd = -1;
+                }
+            } else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+                // retry on next poll
+            } else {
+                close(write_fd);
+                write_fd = -1;
+            }
+        }
+
+        if (read_idx != -1 && pfds[read_idx].revents != 0) {
+            ssize_t n = read(read_fd, buf, sizeof(buf));
+            if (n > 0) {
+                captured_out.append(buf, static_cast<std::size_t>(n));
+            } else if (n < 0 && errno == EINTR) {
+                // retry
+            } else {
+                close(read_fd);
+                read_fd = -1;
+            }
+        }
+    }
+
+    if (write_fd != -1) close(write_fd);
+    if (read_fd != -1) close(read_fd);
+    sigaction(SIGPIPE, &old_pipe, nullptr);
+
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) return 1;
+    }
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
+    return 0;
+}
+
+int execute_structured_pipeline_fg(Shell& sh, const Pipeline& pipe_ast) {
+    const std::size_t n = pipe_ast.commands.size();
+    bool has_prev = false;
+    PipeValue prev;
+    int last_code = 0;
+
+    for (std::size_t i = 0; i < n; ++i) {
+        SimpleCommand cmd = expand_aliases(sh, pipe_ast.commands[i]);
+        std::vector<std::string> expanded;
+        expanded.reserve(cmd.args.size());
+        for (const auto& w : cmd.args) {
+            expanded.push_back(sh.expand_word(w));
+        }
+
+        std::vector<std::pair<std::string, std::string>> assigns;
+        std::size_t cmd_idx = 0;
+        while (cmd_idx < expanded.size()) {
+            std::string k;
+            std::string v;
+            if (split_assignment(expanded[cmd_idx], k, v)) {
+                assigns.emplace_back(std::move(k), std::move(v));
+                ++cmd_idx;
+            } else {
+                break;
+            }
+        }
+
+        std::vector<std::string> argv(
+            expanded.begin() + static_cast<std::ptrdiff_t>(cmd_idx),
+            expanded.end());
+        const bool is_last = (i + 1 == n);
+
+        if (!argv.empty() && is_structured_command(argv)) {
+            SavedFds saved;
+            if (!cmd.redirs.empty() && !apply_redirections(sh, cmd.redirs, &saved)) {
+                sh.last_status = 1;
+                return 1;
+            }
+
+            PipeValue stage_in;
+            const PipeValue* in_ptr = nullptr;
+            if (has_prev) {
+                in_ptr = &prev;
+            } else if (i == 0 && structured_needs_stdin(argv)) {
+                stage_in = PipeValue::make_text(read_fd_all(STDIN_FILENO));
+                in_ptr = &stage_in;
+            }
+
+            PipeValue stage_out;
+            std::string err;
+            last_code = run_structured_command(argv, in_ptr, stage_out, err);
+            if (!err.empty()) {
+                std::cerr << "achsh: " << err << "\n";
+            }
+            if (last_code != 0) {
+                sh.last_status = last_code;
+                return last_code;
+            }
+
+            if (is_last) {
+                std::cout << (stage_out.is_structured
+                                  ? render_structured(stage_out.data)
+                                  : stage_out.text);
+                std::cout.flush();
+            } else {
+                prev = std::move(stage_out);
+                has_prev = true;
+            }
+        } else {
+            std::string in_text;
+            const std::string* in_ptr = nullptr;
+            if (has_prev) {
+                in_text = prev.is_structured ? render_structured(prev.data) : prev.text;
+                in_ptr = &in_text;
+            }
+            std::string captured;
+            last_code = run_text_stage(sh, cmd, assigns, argv, in_ptr, !is_last, captured);
+            if (!is_last) {
+                prev = PipeValue::make_text(std::move(captured));
+                has_prev = true;
+            }
+        }
+    }
+
+    sh.last_status = last_code;
+    return last_code;
 }
 
 int execute_single_command(Shell& sh, const SimpleCommand& raw_cmd, bool background) {
@@ -398,6 +718,18 @@ int execute_single_command(Shell& sh, const SimpleCommand& raw_cmd, bool backgro
             return run_function(sh, fit->second, argv);
         }
 
+        // Structured builtin (foreground)
+        if (is_structured_command(argv)) {
+            SavedFds saved;
+            if (!cmd.redirs.empty() && !apply_redirections(sh, cmd.redirs, &saved)) {
+                sh.last_status = 1;
+                return 1;
+            }
+            int st = run_structured_standalone(argv);
+            sh.last_status = st;
+            return st;
+        }
+
         // Shell builtin (foreground)
         if (is_builtin(prog)) {
             SavedFds saved;
@@ -417,7 +749,7 @@ int execute_single_command(Shell& sh, const SimpleCommand& raw_cmd, bool backgro
 
     pid_t pid = fork();
     if (pid < 0) {
-        std::cerr << "kilnsh: fork: " << std::strerror(errno) << "\n";
+        std::cerr << "achsh: fork: " << std::strerror(errno) << "\n";
         sh.last_status = 1;
         return 1;
     }
@@ -433,6 +765,9 @@ int execute_single_command(Shell& sh, const SimpleCommand& raw_cmd, bool backgro
         auto fit = sh.functions.find(prog);
         if (fit != sh.functions.end()) {
             _exit(run_function(sh, fit->second, argv));
+        }
+        if (is_structured_command(argv)) {
+            _exit(run_structured_standalone(argv));
         }
         if (is_builtin(prog)) {
             _exit(run_builtin(sh, argv));
@@ -472,12 +807,36 @@ int execute_pipeline(Shell& sh, const Pipeline& pipe_ast) {
         return execute_single_command(sh, pipe_ast.commands[0], pipe_ast.background);
     }
 
+    if (pipeline_has_structured(sh, pipe_ast)) {
+        if (pipe_ast.background) {
+            std::cout.flush();
+            std::cerr.flush();
+            pid_t pid = fork();
+            if (pid < 0) {
+                std::cerr << "achsh: fork: " << std::strerror(errno) << "\n";
+                sh.last_status = 1;
+                return 1;
+            }
+            if (pid == 0) {
+                signal(SIGINT, SIG_DFL);
+                _exit(execute_structured_pipeline_fg(sh, pipe_ast));
+            }
+            sh.bg_pids.push_back(pid);
+            if (sh.interactive) {
+                std::cout << "[bg] " << pid << "\n";
+            }
+            sh.last_status = 0;
+            return 0;
+        }
+        return execute_structured_pipeline_fg(sh, pipe_ast);
+    }
+
     const std::size_t n = pipe_ast.commands.size();
     std::vector<int> pipe_fds(2 * (n - 1), -1);
 
     for (std::size_t i = 0; i + 1 < n; ++i) {
         if (pipe(&pipe_fds[2 * i]) < 0) {
-            std::cerr << "kilnsh: pipe: " << std::strerror(errno) << "\n";
+            std::cerr << "achsh: pipe: " << std::strerror(errno) << "\n";
             for (int fd : pipe_fds) {
                 if (fd != -1) close(fd);
             }
@@ -495,7 +854,7 @@ int execute_pipeline(Shell& sh, const Pipeline& pipe_ast) {
     for (std::size_t i = 0; i < n; ++i) {
         pid_t pid = fork();
         if (pid < 0) {
-            std::cerr << "kilnsh: fork: " << std::strerror(errno) << "\n";
+            std::cerr << "achsh: fork: " << std::strerror(errno) << "\n";
             for (int fd : pipe_fds) close(fd);
             for (pid_t p : pids) waitpid(p, nullptr, 0);
             sh.last_status = 1;
@@ -547,7 +906,10 @@ int execute_pipeline(Shell& sh, const Pipeline& pipe_ast) {
             if (fit != sh.functions.end()) {
                 _exit(run_function(sh, fit->second, argv));
             }
-            if (is_builtin(prog)) {
+            if (is_structured_command(argv)) {
+            _exit(run_structured_standalone(argv));
+        }
+        if (is_builtin(prog)) {
                 _exit(run_builtin(sh, argv));
             }
             exec_external_direct(argv);
@@ -651,7 +1013,7 @@ long long Shell::eval_arithmetic(const std::string& expr) {
 std::string Shell::capture_command(const std::string& cmd) {
     int fds[2];
     if (pipe(fds) < 0) {
-        std::cerr << "kilnsh: pipe: " << std::strerror(errno) << "\n";
+        std::cerr << "achsh: pipe: " << std::strerror(errno) << "\n";
         return "";
     }
 
@@ -924,7 +1286,7 @@ int Shell::eval(const std::string& input) {
     reap_background_jobs();
     ParseResult parsed = parse_script(input);
     if (!parsed.ok()) {
-        std::cerr << "kilnsh: syntax error: " << parsed.error << "\n";
+        std::cerr << "achsh: syntax error: " << parsed.error << "\n";
         last_status = 2;
         return 2;
     }
@@ -937,7 +1299,7 @@ int Shell::eval(const std::string& input) {
 int Shell::run_file(const std::string& path, const std::vector<std::string>& args) {
     std::ifstream ifs(path);
     if (!ifs) {
-        std::cerr << "kilnsh: cannot open script '" << path << "': " << std::strerror(errno) << "\n";
+        std::cerr << "achsh: cannot open script '" << path << "': " << std::strerror(errno) << "\n";
         last_status = 127;
         return 127;
     }
@@ -956,4 +1318,4 @@ int Shell::run_file(const std::string& path, const std::vector<std::string>& arg
     return should_exit ? exit_code : status;
 }
 
-} // namespace kilnsh
+} // namespace achsh

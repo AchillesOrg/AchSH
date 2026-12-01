@@ -1,9 +1,9 @@
-#!/usr/bin/env kilnsh
-# pipeline.ksh — Demonstrates pipelines, command substitution, and redirections
+#!/usr/bin/env achsh
+# pipeline.ash — Demonstrates POSIX pipelines, command substitution, and redirections
 
-echo "=== KilnSH Pipeline Demo ==="
+echo "=== AchSH POSIX Pipeline Demo ==="
 
-# Multi-stage pipeline: echo -> tr -> sort -> uniq
+# Multi-stage pipeline: echo -> sort -> uniq
 RESULT=$(echo -e "banana\napple\ncherry\napple\nbanana" | sort | uniq)
 echo "Unique sorted fruits:"
 echo "$RESULT"
