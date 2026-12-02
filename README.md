@@ -1,4 +1,4 @@
-<img src="assets/logo.svg" alt="AchSH logo" width="72" height="72" />
+<img src="assets/logo.svg" alt="AchSH logo" width="128" height="128" />
 
 # AchSH (`achsh`) — Achilles Shell
 
