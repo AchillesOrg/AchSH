@@ -1,3 +1,5 @@
+<img src="assets/logo.svg" alt="AchSH logo" width="72" height="72" />
+
 # AchSH (`achsh`) — Achilles Shell
 
 A fast, zero-dependency **C++20** bash/zsh-compatible shell with **native structured data pipelines** (tables, records, CSV, and JSON) and an offline `--explain` mode.

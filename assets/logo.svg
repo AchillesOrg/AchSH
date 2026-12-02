@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="AchSH logo">
+  <g id="backdrop">
+    <rect width="512" height="512" fill="#0A0A0A"/>
+    <path d="M16,16 H496 V496 H16 Z M32,32 V480 H480 V32 Z" fill="#2A2A2A" fill-rule="evenodd"/>
+    <path d="M16,16 H72 V32 H32 V72 H16 Z M496,16 H440 V32 H480 V72 H496 Z M16,496 H72 V480 H32 V440 H16 Z M496,496 H440 V480 H480 V440 H496 Z" fill="#EAEAEA"/>
+  </g>
+  <g id="icon">
+    <!-- Monolithic brutalist A -->
+    <path d="M156,104 H220 L300,408 H236 L216,328 H160 L140,408 H76 Z M188,184 L168,276 H208 Z" fill="#EAEAEA" fill-rule="evenodd"/>
+    <!-- Heavy teal terminal underscore cursor (_) -->
+    <rect x="304" y="352" width="132" height="56" fill="#2DD4BF"/>
+  </g>
+</svg>
