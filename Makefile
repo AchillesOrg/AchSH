@@ -3,7 +3,7 @@ CXXFLAGS ?= -std=c++20 -O2 -Wall -Wextra -Wpedantic
 TARGET := build/achsh
 TEST_TARGET := build/test_achsh
 
-LIB_SRCS := src/lexer.cpp src/parser.cpp src/structured.cpp src/builtins.cpp src/executor.cpp src/explain.cpp
+LIB_SRCS := src/lexer.cpp src/parser.cpp src/structured.cpp src/builtins.cpp src/executor.cpp src/explain.cpp src/line_editor.cpp
 MAIN_SRC := src/main.cpp
 TEST_SRC := tests/test_achsh.cpp
 

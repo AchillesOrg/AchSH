@@ -1,6 +1,7 @@
 #include "builtins.hpp"
 #include "explain.hpp"
 #include "lexer.hpp"
+#include "line_editor.hpp"
 #include "shell.hpp"
 
 #include <limits.h>
@@ -78,6 +79,7 @@ int run_repl(achsh::Shell& sh) {
     sh.interactive = is_tty;
 
     if (is_tty) {
+        achsh::load_history_file(sh);
         struct sigaction sa {};
         sa.sa_handler = handle_sigint;
         sigemptyset(&sa.sa_mask);
@@ -88,30 +90,38 @@ int run_repl(achsh::Shell& sh) {
     std::string buffer;
     while (!sh.should_exit) {
         sh.reap_background_jobs();
+        std::string line;
+
         if (is_tty) {
+            std::string display_prompt;
+            std::size_t visible_len = 0;
             if (buffer.empty()) {
                 std::string dir = prompt_dir();
                 if (!dir.empty()) {
-                    std::cout << "achsh:" << dir << "> " << std::flush;
+                    display_prompt = "\x1b[38;5;209machsh\x1b[0m:\x1b[36m" + dir + "\x1b[0m> ";
+                    visible_len = 5 + 1 + dir.size() + 2;
                 } else {
-                    std::cout << "achsh> " << std::flush;
+                    display_prompt = "\x1b[38;5;209machsh\x1b[0m> ";
+                    visible_len = 7;
                 }
             } else {
-                std::cout << "> " << std::flush;
+                display_prompt = "\x1b[90m> \x1b[0m";
+                visible_len = 2;
             }
-        }
 
-        std::string line;
-        if (!std::getline(std::cin, line)) {
-            if (g_sigint_received) {
+            achsh::ReadStatus st = achsh::read_interactive_line(sh, display_prompt, visible_len, line);
+            if (st == achsh::ReadStatus::Interrupted) {
                 g_sigint_received = 0;
-                std::cin.clear();
                 buffer.clear();
-                if (is_tty) std::cout << "\n";
                 continue;
             }
-            if (is_tty) std::cout << "\n";
-            break;
+            if (st == achsh::ReadStatus::Eof) {
+                break;
+            }
+        } else {
+            if (!std::getline(std::cin, line)) {
+                break;
+            }
         }
 
         if (g_sigint_received) {
@@ -128,7 +138,6 @@ int run_repl(achsh::Shell& sh) {
         }
 
         if (!buffer.empty()) {
-            // Trim whitespace check before adding to history
             bool has_non_ws = false;
             for (char c : buffer) {
                 if (c != ' ' && c != '\t' && c != '\r' && c != '\n') {
@@ -138,6 +147,9 @@ int run_repl(achsh::Shell& sh) {
             }
             if (has_non_ws) {
                 sh.history.push_back(buffer);
+                if (is_tty) {
+                    achsh::append_history_file(buffer);
+                }
                 sh.eval(buffer);
             }
         }

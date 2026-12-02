@@ -291,10 +291,10 @@ void test_structured_pipelines() {
           "structured: ls-data renders aligned table with structured.cpp", "got: " + ls_tbl);
 
     std::string ls_cnt = run_capture("ls-data src | where ext == cpp | count");
-    check(ls_cnt == "7", "structured: ls-data | where ext == cpp | count == 7", "got: " + ls_cnt);
+    check(ls_cnt == "8", "structured: ls-data | where ext == cpp | count == 8", "got: " + ls_cnt);
 
     std::string files_cnt = run_capture("files src | where ext == hpp | count");
-    check(files_cnt == "9", "structured: files alias works", "got: " + files_cnt);
+    check(files_cnt == "10", "structured: files alias works", "got: " + files_cnt);
 
     std::string ls_flag = run_capture("ls --structured src | where name == main.cpp | count");
     check(ls_flag == "1", "structured: ls --structured works", "got: " + ls_flag);
