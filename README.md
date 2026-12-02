@@ -41,6 +41,12 @@ At the end of a pipeline, structured tables render as aligned Unicode tables (wi
   - POSIX builtins: `cd`, `pwd`, `echo`, `export`, `unset`, `env`, `alias`, `unalias`, `history`, `type`, `which`, `test` / `[`, `read`, `return`, `help`, `version`, `true`, `false`, `exit`.
 - **Achilles Offline `--explain` Mode**: parse and explain any script or structured/POSIX pipeline step-by-step without executing it.
 
+## Quick Install
+
+```sh
+curl -fsSL https://hub.mandrusia.tech/AchillesOrg/AchSH/raw/main/install.sh | sh
+```
+
 ## Build & Test
 
 ```sh
