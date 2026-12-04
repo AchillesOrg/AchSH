@@ -6,10 +6,12 @@
 
 #include <limits.h>
 #include <signal.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <cerrno>
 #include <csignal>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <iostream>
@@ -25,17 +27,83 @@ void handle_sigint(int) {
     g_sigint_received = 1;
 }
 
-std::string prompt_dir() {
+std::string prompt_user() {
+    const char* u = std::getenv("USER");
+    return (u && *u) ? std::string(u) : "user";
+}
+
+std::string prompt_host() {
+    char buf[256];
+    if (gethostname(buf, sizeof(buf)) != 0) return "localhost";
+    buf[sizeof(buf) - 1] = '\0';
+    std::string h(buf);
+    if (h.size() > 6 && h.compare(h.size() - 6, 6, ".local") == 0) {
+        h.resize(h.size() - 6);
+    }
+    return h;
+}
+
+std::string prompt_full_path() {
     char buf[PATH_MAX];
     if (!getcwd(buf, sizeof(buf))) return "";
     std::string cwd(buf);
     const char* home = std::getenv("HOME");
-    if (home && cwd == home) return "~";
-    std::size_t slash = cwd.find_last_of('/');
-    if (slash != std::string::npos && slash + 1 < cwd.size()) {
-        return cwd.substr(slash + 1);
+    if (home && *home) {
+        std::string h(home);
+        if (cwd == h) return "~";
+        if (cwd.size() > h.size() && cwd.compare(0, h.size(), h) == 0 && cwd[h.size()] == '/') {
+            return "~" + cwd.substr(h.size());
+        }
     }
     return cwd;
+}
+
+std::string prompt_git_info() {
+    char buf[PATH_MAX];
+    if (!getcwd(buf, sizeof(buf))) return "";
+    std::string dir(buf);
+
+    // Walk up looking for .git/HEAD
+    std::string head_path;
+    while (!dir.empty()) {
+        std::string candidate = dir + "/.git/HEAD";
+        struct stat st {};
+        if (stat(candidate.c_str(), &st) == 0) {
+            head_path = candidate;
+            break;
+        }
+        std::size_t slash = dir.find_last_of('/');
+        if (slash == std::string::npos || slash == 0) break;
+        dir.resize(slash);
+    }
+    if (head_path.empty()) return "";
+
+    std::ifstream ifs(head_path);
+    std::string head;
+    if (!ifs || !std::getline(ifs, head)) return "";
+
+    std::string branch;
+    const std::string ref_prefix = "ref: refs/heads/";
+    if (head.compare(0, ref_prefix.size(), ref_prefix) == 0) {
+        branch = head.substr(ref_prefix.size());
+    } else if (head.size() >= 7) {
+        branch = head.substr(0, 7);
+    } else {
+        branch = head;
+    }
+
+    // Check dirty working tree quickly
+    bool dirty = false;
+    FILE* fp = popen("git status --porcelain 2>/dev/null", "r");
+    if (fp) {
+        char tmp[16];
+        if (std::fgets(tmp, sizeof(tmp), fp) != nullptr) {
+            dirty = true;
+        }
+        pclose(fp);
+    }
+
+    return dirty ? (branch + "*") : branch;
 }
 
 // Simple heuristic to check if a multi-line interactive buffer has unclosed if/for/{ blocks.
@@ -96,14 +164,22 @@ int run_repl(achsh::Shell& sh) {
             std::string display_prompt;
             std::size_t visible_len = 0;
             if (buffer.empty()) {
-                std::string dir = prompt_dir();
-                if (!dir.empty()) {
-                    display_prompt = "\x1b[38;5;209machsh\x1b[0m:\x1b[36m" + dir + "\x1b[0m> ";
-                    visible_len = 5 + 1 + dir.size() + 2;
-                } else {
-                    display_prompt = "\x1b[38;5;209machsh\x1b[0m> ";
-                    visible_len = 7;
+                std::string user = prompt_user();
+                std::string host = prompt_host();
+                std::string path = prompt_full_path();
+                std::string git = prompt_git_info();
+
+                std::cout << "\x1b[38;5;209m╭─\x1b[0m"
+                          << "\x1b[1;32m" << user << "@" << host << "\x1b[0m "
+                          << "\x1b[1;34m" << path << "\x1b[0m";
+                if (!git.empty()) {
+                    std::cout << "  \x1b[38;5;214m‹" << git << "›\x1b[0m";
                 }
+                std::cout << "\n" << std::flush;
+
+                const char* arrow_color = (sh.last_status == 0) ? "\x1b[38;5;209m" : "\x1b[31m";
+                display_prompt = std::string("\x1b[38;5;209m╰─\x1b[0m") + arrow_color + "➤\x1b[0m  ";
+                visible_len = 5;
             } else {
                 display_prompt = "\x1b[90m> \x1b[0m";
                 visible_len = 2;
