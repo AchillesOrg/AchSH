@@ -44,7 +44,7 @@ At the end of a pipeline, structured tables render as aligned Unicode tables (wi
 ## Quick Install
 
 ```sh
-curl -fsSL https://hub.mandrusia.tech/AchillesOrg/AchSH/raw/main/install.sh | sh
+curl -fsSL https://hub.mandrusia.com/AchillesOrg/AchSH/raw/main/install.sh | sh
 ```
 
 ## Build & Test
